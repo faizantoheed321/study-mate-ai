@@ -1,0 +1,41 @@
+# ---------- Secrets ----------
+.env
+.env.local
+*.env.local
+
+# ---------- Python / FastAPI backend ----------
+backend/.venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# ---------- Flutter / Dart mobile ----------
+mobile/build/
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/pubspec.lock
+mobile/ios/Pods/
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/key.properties
+mobile/.idea/
+*.iml
+*.jks
+*.keystore
+
+# ---------- OS / editor noise ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/settings.json
+*.log
