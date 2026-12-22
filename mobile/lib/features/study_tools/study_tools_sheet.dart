@@ -170,11 +170,7 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
                     Text(
                       _showBack ? card.answer : card.question,
                       textAlign: TextAlign.center,
-                      style: AppText.serifBody(
-                        fontSize: 20,
-                        height: 1.5,
-                        color: AppColors.ink,
-                      ),
+                      style: AppText.serifBody(fontSize: 20, height: 1.5),
                     ),
                   ],
                 ),

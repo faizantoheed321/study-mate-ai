@@ -7,6 +7,6 @@ void main() {
   testWidgets('StudyMateApp renders splash wordmark', (WidgetTester tester) async {
     await tester.pumpWidget(const ProviderScope(child: StudyMateApp()));
     expect(find.text('studymate'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 2500));
+    await tester.pump(const Duration(milliseconds: 2200));
   });
 }

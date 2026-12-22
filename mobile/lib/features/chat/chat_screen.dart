@@ -8,6 +8,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/study_models.dart';
 import '../../providers/app_state.dart';
+import '../auth/auth_screen.dart';
 import '../common/editorial_widgets.dart';
 import '../onboarding/onboarding_screen.dart';
 import '../study_tools/study_tools_sheet.dart';
@@ -54,25 +55,52 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
+  String _mimeForExt(String ext) {
+    switch (ext) {
+      case 'pdf':
+        return 'application/pdf';
+      case 'ppt':
+        return 'application/vnd.ms-powerpoint';
+      case 'pptx':
+        return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      case 'doc':
+        return 'application/msword';
+      case 'docx':
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      case 'txt':
+        return 'text/plain';
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'jpg':
+      case 'jpeg':
+      default:
+        return 'image/jpeg';
+    }
+  }
+
   Future<void> _pickFiles() async {
     try {
       final picked = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'ppt', 'pptx', 'doc', 'docx', 'txt', 'png', 'jpg', 'jpeg'],
+        allowedExtensions: ['pdf', 'ppt', 'pptx', 'doc', 'docx', 'txt', 'png', 'jpg', 'jpeg', 'webp'],
       );
       if (picked.isEmpty) return;
 
       final mapped = <AttachedFile>[];
       for (final f in picked) {
-        final size = (await f.length()) ?? 0;
+        final bytes = await f.readAsBytes();
         final ext = f.name.split('.').last.toLowerCase();
         final isImage = ['png', 'jpg', 'jpeg', 'webp'].contains(ext);
         mapped.add(
           AttachedFile(
             id: 'f-${DateTime.now().microsecondsSinceEpoch}-${f.name}',
             name: f.name,
-            sizeBytes: size,
+            sizeBytes: bytes.length,
+            mimeType: _mimeForExt(ext),
             kind: isImage ? AttachmentKind.image : AttachmentKind.document,
+            bytes: bytes,
           ),
         );
       }
@@ -99,7 +127,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     try {
       final photo = await _imagePicker.pickImage(
         source: ImageSource.camera,
-        imageQuality: 82,
+        imageQuality: 80,
       );
       if (photo == null) return;
 
@@ -109,8 +137,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           id: 'cam-${DateTime.now().microsecondsSinceEpoch}',
           name: photo.name.isEmpty ? 'camera_note.jpg' : photo.name,
           sizeBytes: bytes.length,
+          mimeType: 'image/jpeg',
           kind: AttachmentKind.camera,
-          previewBytes: bytes,
+          bytes: bytes,
         ),
       ]);
       if (skipped > 0 && mounted) {
@@ -156,6 +185,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _scrollToBottom();
   }
 
+  Future<void> _signOut() async {
+    try {
+      await ref.read(supabaseServiceProvider).signOut();
+    } catch (_) {}
+    ref.read(chatMessagesProvider.notifier).setMessages(const []);
+    ref.read(attachmentsProvider.notifier).clear();
+    ref.read(activeSessionIdProvider.notifier).setSessionId(null);
+    ref.read(tutorPersonaProvider.notifier).setPersona(null);
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const AuthScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final persona = ref.watch(tutorPersonaProvider);
@@ -163,6 +206,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final attachments = ref.watch(attachmentsProvider);
     final isThinking = ref.watch(isThinkingProvider);
     final thinkingStage = ref.watch(thinkingStageProvider);
+    ref.listen<String?>(lastSyncErrorProvider, (_, err) {
+      if (err == null || !mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), duration: const Duration(seconds: 6)),
+      );
+      ref.read(lastSyncErrorProvider.notifier).setError(null);
+    });
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -190,7 +240,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.only(right: 4),
             child: TextButton(
               onPressed: () => showStudyToolsSheet(context),
               style: TextButton.styleFrom(
@@ -217,6 +267,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             icon: const Icon(
               Icons.tune_rounded,
               size: 19,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Sign out',
+            onPressed: _signOut,
+            icon: const Icon(
+              Icons.logout_rounded,
+              size: 18,
               color: AppColors.textSecondary,
             ),
           ),

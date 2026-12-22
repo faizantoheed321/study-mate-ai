@@ -1,37 +1,62 @@
 import 'dart:typed_data';
 
+class InstitutionItem {
+  final String? id;
+  final String name;
+  final String city;
+  final String type;
+
+  const InstitutionItem({
+    this.id,
+    required this.name,
+    this.city = 'Pakistan',
+    this.type = 'University',
+  });
+
+  String get displayLabel =>
+      city.isEmpty || name.contains(city) ? name : '$name, $city';
+}
+
 class UserProfile {
   final String name;
   final String email;
   final String educationLevel;
+  final String? institutionId;
   final String institution;
   final String program;
   final List<String> interests;
+  final bool onboardingCompleted;
 
   const UserProfile({
     this.name = '',
     this.email = '',
     this.educationLevel = 'University',
+    this.institutionId,
     this.institution = '',
     this.program = '',
     this.interests = const [],
+    this.onboardingCompleted = false,
   });
 
   UserProfile copyWith({
     String? name,
     String? email,
     String? educationLevel,
+    String? institutionId,
     String? institution,
     String? program,
     List<String>? interests,
+    bool? onboardingCompleted,
   }) {
     return UserProfile(
       name: name ?? this.name,
       email: email ?? this.email,
       educationLevel: educationLevel ?? this.educationLevel,
+      institutionId: institutionId ?? this.institutionId,
       institution: institution ?? this.institution,
       program: program ?? this.program,
       interests: interests ?? this.interests,
+      onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
     );
   }
 }
@@ -41,6 +66,7 @@ class TutorPersona {
   final String specialty;
   final String institutionContext;
   final String styleTag;
+  final String systemPrompt;
   final String greeting;
 
   const TutorPersona({
@@ -48,6 +74,7 @@ class TutorPersona {
     required this.specialty,
     required this.institutionContext,
     required this.styleTag,
+    this.systemPrompt = '',
     required this.greeting,
   });
 }
@@ -58,16 +85,32 @@ class AttachedFile {
   final String id;
   final String name;
   final int sizeBytes;
+  final String mimeType;
   final AttachmentKind kind;
-  final Uint8List? previewBytes;
+  final Uint8List? bytes;
+  final String? storagePath;
 
   const AttachedFile({
     required this.id,
     required this.name,
     required this.sizeBytes,
+    this.mimeType = 'application/octet-stream',
     required this.kind,
-    this.previewBytes,
+    this.bytes,
+    this.storagePath,
   });
+
+  AttachedFile copyWith({String? storagePath, int? sizeBytes, Uint8List? bytes}) {
+    return AttachedFile(
+      id: id,
+      name: name,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      mimeType: mimeType,
+      kind: kind,
+      bytes: bytes ?? this.bytes,
+      storagePath: storagePath ?? this.storagePath,
+    );
+  }
 
   String get formattedSize {
     if (sizeBytes <= 0) return 'ready';

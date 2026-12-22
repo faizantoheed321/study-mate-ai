@@ -2,20 +2,19 @@ import 'package:flutter/material.dart';
 
 /// Low-saturation, warm & organic design system.
 class AppColors {
-  static const Color canvas = Color(0xFFF4F3EE); // Page background
-  static const Color surface = Color(0xFFFFFFFF); // Elevated card surface
-  static const Color well = Color(0xFFF6F5F0); // Inner well / secondary surface
-  static const Color chip = Color(0xFFF0EFEA); // Chip / tag background
-  static const Color border = Color(0xFFE4E2DA); // Hairline borders & dividers
+  static const Color canvas = Color(0xFFF4F3EE);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color well = Color(0xFFF6F5F0);
+  static const Color chip = Color(0xFFF0EFEA);
+  static const Color border = Color(0xFFE4E2DA);
 
-  static const Color primary = Color(0xFF50574A); // Muted deep olive / sage
+  static const Color primary = Color(0xFF50574A);
   static const Color primaryPressed = Color(0xFF42483D);
 
-  static const Color ink = Color(0xFF2C2E2B); // Primary text (soft charcoal)
-  static const Color textSecondary = Color(0xFF6B6D67); // Subheadlines, nav, body
-  static const Color textMuted = Color(0xFF8A8C85); // Eyebrow labels & captions
+  static const Color ink = Color(0xFF2C2E2B);
+  static const Color textSecondary = Color(0xFF6B6D67);
+  static const Color textMuted = Color(0xFF8A8C85);
 
-  // Subtle status / category dots
   static const Color dotTerracotta = Color(0xFFC86A50);
   static const Color dotPlum = Color(0xFF7E7B9C);
   static const Color dotBlue = Color(0xFF6B8AA3);
@@ -23,13 +22,12 @@ class AppColors {
 }
 
 class AppText {
-  /// Serif font for user-generated content, explanations, and flashcards.
   static const List<String> serifFallback = ['Georgia', 'Times New Roman', 'serif'];
 
   static TextStyle eyebrow({Color color = AppColors.textMuted}) => TextStyle(
         fontSize: 11,
         fontWeight: FontWeight.w500,
-        letterSpacing: 0.88, // ~0.08em
+        letterSpacing: 0.88,
         color: color,
       );
 

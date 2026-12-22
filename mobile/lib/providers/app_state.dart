@@ -1,11 +1,35 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
 import '../models/study_models.dart';
+import '../services/supabase_service.dart';
+
+final supabaseServiceProvider = Provider<SupabaseService>((ref) {
+  return SupabaseService();
+});
+
+final institutionsProvider = FutureProvider<List<InstitutionItem>>((ref) async {
+  return ref.read(supabaseServiceProvider).fetchInstitutions();
+});
+
+class ActiveSessionIdNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void setSessionId(String? id) => state = id;
+}
+
+final activeSessionIdProvider =
+    NotifierProvider<ActiveSessionIdNotifier, String?>(
+  ActiveSessionIdNotifier.new,
+);
 
 class UserProfileNotifier extends Notifier<UserProfile> {
   @override
   UserProfile build() => const UserProfile();
+
+  void setProfile(UserProfile profile) => state = profile;
 
   void setAuthEmail(String email) {
     final trimmed = email.trim();
@@ -16,16 +40,20 @@ class UserProfileNotifier extends Notifier<UserProfile> {
   void updateProfile({
     String? name,
     String? educationLevel,
+    String? institutionId,
     String? institution,
     String? program,
     List<String>? interests,
+    bool? onboardingCompleted,
   }) {
     state = state.copyWith(
       name: name,
       educationLevel: educationLevel,
+      institutionId: institutionId,
       institution: institution,
       program: program,
       interests: interests,
+      onboardingCompleted: onboardingCompleted,
     );
   }
 }
@@ -37,6 +65,8 @@ final userProfileProvider = NotifierProvider<UserProfileNotifier, UserProfile>(
 class TutorPersonaNotifier extends Notifier<TutorPersona?> {
   @override
   TutorPersona? build() => null;
+
+  void setPersona(TutorPersona? persona) => state = persona;
 
   TutorPersona assignFromProfile(UserProfile profile) {
     final program = profile.program.trim().isEmpty
@@ -68,11 +98,16 @@ class TutorPersonaNotifier extends Notifier<TutorPersona?> {
       styleTag = 'Case-led & analytical';
     }
 
+    final systemPrompt =
+        'You are a dedicated $program master tutor calibrated for $institution (${profile.educationLevel}). '
+        'Explain concepts in clear, simple English using structured examples and visual thinking.';
+
     final persona = TutorPersona(
       title: '$program tutor',
       specialty: program,
       institutionContext: institution,
       styleTag: styleTag,
+      systemPrompt: systemPrompt,
       greeting:
           'Salam $studentName — your personal $program workspace is ready for $institution.\n\nAttach up to 10 slides, PDFs, or notes, or snap a photo with your camera. Ask in plain, everyday English; I will quietly refine your prompt and explain things calmly and clearly.',
     );
@@ -103,9 +138,7 @@ class AttachmentsNotifier extends Notifier<List<AttachedFile>> {
     state = state.where((f) => f.id != id).toList();
   }
 
-  void clear() {
-    state = const [];
-  }
+  void clear() => state = const [];
 }
 
 final attachmentsProvider =
@@ -135,9 +168,22 @@ final thinkingStageProvider = NotifierProvider<ThinkingStageNotifier, String>(
   ThinkingStageNotifier.new,
 );
 
+class LastSyncErrorNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void setError(String? error) => state = error;
+}
+
+final lastSyncErrorProvider = NotifierProvider<LastSyncErrorNotifier, String?>(
+  LastSyncErrorNotifier.new,
+);
+
 class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   @override
   List<ChatMessage> build() => const [];
+
+  void setMessages(List<ChatMessage> messages) => state = messages;
 
   void seedWelcome(TutorPersona persona) {
     if (state.isNotEmpty) return;
@@ -162,9 +208,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     ];
   }
 
-  void addMessage(ChatMessage msg) {
-    state = [...state, msg];
-  }
+  void addMessage(ChatMessage msg) => state = [...state, msg];
 
   Future<void> sendUserPrompt({
     required String rawPrompt,
@@ -178,45 +222,96 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         ? 'Please explain these attached files in simple English.'
         : trimmed;
 
+    final service = ref.read(supabaseServiceProvider);
+    final thinking = ref.read(isThinkingProvider.notifier);
+    final stage = ref.read(thinkingStageProvider.notifier);
+
+    thinking.setThinking(true);
+    List<AttachedFile> uploadedFiles = files;
+
+    // 1. Ensure session & upload files in parallel to Supabase Storage (Phase 2).
+    String? sessionId = ref.read(activeSessionIdProvider);
+    try {
+      sessionId ??= await service.ensureActiveSession(title: persona.specialty);
+      if (sessionId != null) {
+        ref.read(activeSessionIdProvider.notifier).setSessionId(sessionId);
+      }
+
+      if (files.isNotEmpty && sessionId != null && service.currentUser != null) {
+        stage.setStage('Uploading ${files.length} ${files.length == 1 ? 'file' : 'files'}...');
+        uploadedFiles = await service.uploadFilesParallel(
+          sessionId: sessionId,
+          files: files,
+        );
+      }
+    } catch (e) {
+      debugPrint('Supabase session/upload error: $e');
+      final msg = 'Upload/session error: $e';
+      ref.read(lastSyncErrorProvider.notifier).setError(msg);
+    }
+
+    if (!ref.mounted) return;
+
     addMessage(
       ChatMessage(
         id: 'u-${DateTime.now().microsecondsSinceEpoch}',
         sender: MessageSender.user,
         text: userText,
-        attachments: List<AttachedFile>.from(files),
+        attachments: List<AttachedFile>.from(uploadedFiles),
         timestamp: DateTime.now(),
       ),
     );
 
-    final thinking = ref.read(isThinkingProvider.notifier);
-    final stage = ref.read(thinkingStageProvider.notifier);
-    thinking.setThinking(true);
-    stage.setStage('Refining your question quietly...');
+    if (sessionId != null && service.currentUser != null) {
+      try {
+        await service.saveMessage(
+          sessionId: sessionId,
+          sender: MessageSender.user,
+          rawText: userText,
+          attachmentIds: uploadedFiles
+              .where((f) => f.storagePath != null)
+              .map((f) => f.id)
+              .toList(),
+        );
+      } catch (e) {
+        debugPrint('saveMessage error: $e');
+        ref.read(lastSyncErrorProvider.notifier).setError('Message save error: $e');
+      }
+    }
 
-    await Future.delayed(const Duration(milliseconds: 900));
+    stage.setStage('Refining your question quietly...');
+    await Future.delayed(const Duration(milliseconds: 700));
     if (!ref.mounted) return;
 
-    final fileContext = files.isEmpty
+    final fileContext = uploadedFiles.isEmpty
         ? 'your topic'
-        : '${files.length} attached ${files.length == 1 ? 'file' : 'files'} (${files.map((e) => e.name).take(3).join(', ')}${files.length > 3 ? '...' : ''})';
+        : '${uploadedFiles.length} attached ${uploadedFiles.length == 1 ? 'file' : 'files'} (${uploadedFiles.map((e) => e.name).take(3).join(', ')}${uploadedFiles.length > 3 ? '...' : ''})';
 
     final polished =
         'Act as a calm, clear ${persona.specialty} instructor familiar with ${persona.institutionContext}. '
         'Review $fileContext and answer: "$userText". Use plain English, concrete examples, '
         'exam-ready definitions, and sketch a clean flowchart when structure helps understanding.';
 
-    stage.setStage('Reading slides & drafting notes...');
-    await Future.delayed(const Duration(milliseconds: 1050));
+    stage.setStage('Drafting notes & diagram preview...');
+    await Future.delayed(const Duration(milliseconds: 850));
     if (!ref.mounted) return;
 
     final isDbTopic = userText.toLowerCase().contains('database') ||
         userText.toLowerCase().contains('sql') ||
         userText.toLowerCase().contains('normal') ||
         userText.toLowerCase().contains('slide') ||
-        files.isNotEmpty;
+        uploadedFiles.isNotEmpty;
 
-    final answer = isDbTopic
-        ? '''Think of a relational database as a set of tidy sheets connected by IDs so you never store the same fact twice.
+    final diagramTitle = isDbTopic
+        ? 'Normalization flow: raw table to 3NF'
+        : 'Concept breakdown map';
+
+    final uploadedNote = uploadedFiles.any((f) => f.storagePath != null)
+        ? '\n\n*(Your ${uploadedFiles.where((f) => f.storagePath != null).length} attachment(s) are saved safely in Supabase Storage — live slide reading plugs in during Phase 3.)*'
+        : '';
+
+    final answer = (isDbTopic
+            ? '''Think of a relational database as a set of tidy sheets connected by IDs so you never store the same fact twice.
 
 **Tables & Keys**
 - **Table (Relation):** Holds one kind of thing, such as `Students` or `Courses`.
@@ -224,18 +319,18 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 - **Foreign Key:** Points to another table's Primary Key so tables link cleanly without repetition.
 
 **Why Normalization Matters**
-When everything sits inside one oversized table, changing one phone number forces edits across dozens of rows. Moving from **1NF → 2NF → 3NF** trims repetition and keeps data consistent:
-
+Moving from **1NF → 2NF → 3NF** trims repetition and keeps data consistent:
 - **1NF:** Every cell holds one single value — no comma-separated lists.
 - **2NF:** Every non-key column depends on the entire primary key.
 - **3NF:** Non-key columns never depend on other non-key columns.'''
-        : '''Here is a calm, structured breakdown tailored to **${persona.specialty}**:
+            : '''Here is a calm, structured breakdown tailored to **${persona.specialty}**:
 
 Start by separating the **definition**, the **reason it works**, and one **small example** you can reproduce from memory during an exam.
 
 - **Core idea:** Break "$userText" into its smallest moving parts before memorizing terms.
 - **Common trap:** Remembering a rule without checking the condition where it applies.
-- **Quick check:** If you can explain it in two plain sentences, it has truly clicked.''';
+- **Quick check:** If you can explain it in two plain sentences, it has truly clicked.''') +
+        uploadedNote;
 
     addMessage(
       ChatMessage(
@@ -244,13 +339,26 @@ Start by separating the **definition**, the **reason it works**, and one **small
         text: answer,
         polishedPrompt: polished,
         hasDiagram: true,
-        diagramTitle: isDbTopic
-            ? 'Normalization flow: raw table to 3NF'
-            : 'Concept breakdown map',
+        diagramTitle: diagramTitle,
         showStudySuggestions: true,
         timestamp: DateTime.now(),
       ),
     );
+
+    if (sessionId != null && service.currentUser != null) {
+      try {
+        await service.saveMessage(
+          sessionId: sessionId,
+          sender: MessageSender.assistant,
+          rawText: answer,
+          polishedPrompt: polished,
+          diagramTitle: diagramTitle,
+        );
+      } catch (e) {
+        debugPrint('saveMessage error: $e');
+        ref.read(lastSyncErrorProvider.notifier).setError('Message save error: $e');
+      }
+    }
 
     thinking.setThinking(false);
   }

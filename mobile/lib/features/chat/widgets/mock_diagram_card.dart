@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 
-/// Calm flat flowchart card representing Nano Banana diagram output in Phase 1.
 class MockDiagramCard extends StatelessWidget {
   final String title;
   const MockDiagramCard({super.key, required this.title});
@@ -24,12 +23,9 @@ class MockDiagramCard extends StatelessWidget {
             children: [
               Text('VISUAL MAP', style: AppText.eyebrow()),
               const Spacer(),
-              Text(
+              const Text(
                 'Diagram preview',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.textMuted,
-                ),
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
               ),
             ],
           ),
@@ -97,7 +93,6 @@ class _OrganicFlowPainter extends CustomPainter {
           ..strokeWidth = 1.0,
       );
 
-      // Tiny colored dot marker at top center of each node
       canvas.drawCircle(
         Offset(left + nodeW / 2, top + 12),
         3.2,

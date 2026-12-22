@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
+import '../../models/study_models.dart';
 import '../../providers/app_state.dart';
 import '../common/editorial_widgets.dart';
 import 'tutor_assignment_screen.dart';
@@ -23,11 +25,29 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   int _step = 0;
   String _selectedLevel = 'University';
-  String _selectedInstitution = '';
+  InstitutionItem? _selectedInstitution;
   bool _isOtherInstitution = false;
   String _selectedCourse = '';
   bool _isOtherCourse = false;
   final Set<String> _selectedInterests = {};
+  List<String> _coursesForLevel =
+      AppConstants.coursesByLevel['University'] ?? [];
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = ref.read(userProfileProvider);
+    if (existing.name.isNotEmpty) _nameController.text = existing.name;
+    _selectedLevel = existing.educationLevel;
+    _loadCourses(_selectedLevel);
+  }
+
+  Future<void> _loadCourses(String level) async {
+    final loaded = await ref.read(supabaseServiceProvider).fetchCourses(level);
+    if (!mounted) return;
+    setState(() => _coursesForLevel = loaded);
+  }
 
   @override
   void dispose() {
@@ -45,10 +65,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       return;
     }
     if (_step == 1) {
-      final inst = _isOtherInstitution
-          ? _customInstitutionController.text.trim()
-          : _selectedInstitution.trim();
-      if (inst.isEmpty) {
+      final hasInst = _isOtherInstitution
+          ? _customInstitutionController.text.trim().isNotEmpty
+          : _selectedInstitution != null;
+      if (!hasInst) {
         _showSnack('Pick your school, college, or university (or choose Other).');
         return;
       }
@@ -83,10 +103,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
-  void _finish() {
-    final institution = _isOtherInstitution
+  Future<void> _finish() async {
+    setState(() => _saving = true);
+
+    final instName = _isOtherInstitution
         ? _customInstitutionController.text.trim()
-        : _selectedInstitution.trim();
+        : (_selectedInstitution?.displayLabel ?? '');
+    final instId = _isOtherInstitution ? null : _selectedInstitution?.id;
     final program = _isOtherCourse
         ? _customCourseController.text.trim()
         : _selectedCourse.trim();
@@ -94,10 +117,27 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     ref.read(userProfileProvider.notifier).updateProfile(
           name: _nameController.text.trim(),
           educationLevel: _selectedLevel,
-          institution: institution,
+          institutionId: instId,
+          institution: instName,
           program: program,
           interests: _selectedInterests.toList(),
+          onboardingCompleted: true,
         );
+
+    final updatedProfile = ref.read(userProfileProvider);
+    try {
+      await ref.read(supabaseServiceProvider).saveMyProfile(updatedProfile);
+    } catch (e) {
+      debugPrint('saveMyProfile error: $e');
+      if (mounted) {
+        setState(() => _saving = false);
+        _showSnack('Profile save failed: $e');
+        return;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() => _saving = false);
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
@@ -187,10 +227,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     ),
                     const SizedBox(height: 18),
                     ElevatedButton(
-                      onPressed: _nextStep,
-                      child: Text(
-                        _step == 2 ? 'Assign my AI tutor' : 'Continue',
-                      ),
+                      onPressed: _saving ? null : _nextStep,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(_step == 2 ? 'Assign my AI tutor' : 'Continue'),
                     ),
                   ],
                 ),
@@ -270,6 +317,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     _selectedCourse = '';
                     _isOtherCourse = false;
                   });
+                  _loadCourses(level);
                 },
               );
             }).toList(),
@@ -281,9 +329,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Widget _buildStepTwo() {
     final query = _institutionSearchController.text.trim().toLowerCase();
-    final filtered = AppConstants.pakistanInstitutions
-        .where((i) => query.isEmpty || i.toLowerCase().contains(query))
-        .toList();
+    final institutionsAsync = ref.watch(institutionsProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -316,10 +362,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           decoration: InputDecoration(
             hintText: 'Search UMT, LUMS, NUST, PGC, Beaconhouse...',
             fillColor: AppColors.well,
-            prefixIcon: const Icon(Icons.search_rounded, size: 19, color: AppColors.textMuted),
+            prefixIcon: const Icon(
+              Icons.search_rounded,
+              size: 19,
+              color: AppColors.textMuted,
+            ),
             suffixIcon: query.isNotEmpty
                 ? IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 17, color: AppColors.textMuted),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 17,
+                      color: AppColors.textMuted,
+                    ),
                     onPressed: () {
                       _institutionSearchController.clear();
                       setState(() {});
@@ -330,42 +384,71 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ),
         const SizedBox(height: 12),
         Expanded(
-          child: ListView(
-            children: [
-              _InstitutionRow(
-                label: 'Other — type my institution manually',
-                selected: _isOtherInstitution,
-                onTap: () {
-                  setState(() {
-                    _isOtherInstitution = true;
-                    _selectedInstitution = '';
-                  });
-                },
+          child: institutionsAsync.when(
+            loading: () => const Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.primary,
               ),
-              if (_isOtherInstitution) ...[
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _customInstitutionController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    hintText: 'Institution name & city',
+            ),
+            error: (_, _) => const Center(
+              child: Text(
+                'Could not load directory. Tap Other below to type yours.',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              ),
+            ),
+            data: (items) {
+              final filtered = items
+                  .where(
+                    (i) =>
+                        query.isEmpty ||
+                        i.displayLabel.toLowerCase().contains(query) ||
+                        i.type.toLowerCase().contains(query),
+                  )
+                  .toList();
+
+              return ListView(
+                children: [
+                  _InstitutionRow(
+                    label: 'Other — type my institution manually',
+                    meta: 'Custom',
+                    selected: _isOtherInstitution,
+                    onTap: () {
+                      setState(() {
+                        _isOtherInstitution = true;
+                        _selectedInstitution = null;
+                      });
+                    },
                   ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              ...filtered.map(
-                (inst) => _InstitutionRow(
-                  label: inst,
-                  selected: !_isOtherInstitution && _selectedInstitution == inst,
-                  onTap: () {
-                    setState(() {
-                      _isOtherInstitution = false;
-                      _selectedInstitution = inst;
-                    });
-                  },
-                ),
-              ),
-            ],
+                  if (_isOtherInstitution) ...[
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _customInstitutionController,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        hintText: 'Institution name & city',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  ...filtered.map(
+                    (inst) => _InstitutionRow(
+                      label: inst.displayLabel,
+                      meta: inst.type,
+                      selected: !_isOtherInstitution &&
+                          _selectedInstitution?.displayLabel ==
+                              inst.displayLabel,
+                      onTap: () {
+                        setState(() {
+                          _isOtherInstitution = false;
+                          _selectedInstitution = inst;
+                        });
+                      },
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ],
@@ -373,9 +456,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildStepThree() {
-    final courses = AppConstants.coursesByLevel[_selectedLevel] ??
-        AppConstants.coursesByLevel['Other']!;
-
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -406,7 +486,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              ...courses.map(
+              ..._coursesForLevel.map(
                 (c) => EditorialChip(
                   label: c,
                   selected: !_isOtherCourse && _selectedCourse == c,
@@ -482,11 +562,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
 class _InstitutionRow extends StatelessWidget {
   final String label;
+  final String meta;
   final bool selected;
   final VoidCallback onTap;
 
   const _InstitutionRow({
     required this.label,
+    required this.meta,
     required this.selected,
     required this.onTap,
   });
@@ -528,6 +610,11 @@ class _InstitutionRow extends StatelessWidget {
                     color: AppColors.ink,
                   ),
                 ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                meta,
+                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
               ),
             ],
           ),

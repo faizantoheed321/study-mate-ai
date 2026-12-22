@@ -7,7 +7,7 @@ import 'features/splash/splash_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AppSupabase.initPlaceholder();
+  await AppSupabase.init();
   runApp(const ProviderScope(child: StudyMateApp()));
 }
 

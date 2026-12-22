@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,16 +26,38 @@ class _TutorAssignmentScreenState extends ConsumerState<TutorAssignmentScreen> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer(const Duration(milliseconds: 1650), () {
-      if (!mounted) return;
-      final profile = ref.read(userProfileProvider);
-      final persona =
-          ref.read(tutorPersonaProvider.notifier).assignFromProfile(profile);
-      ref.read(chatMessagesProvider.notifier).resetWithWelcome(persona);
-      setState(() {
-        _persona = persona;
-        _ready = true;
-      });
+    _timer = Timer(const Duration(milliseconds: 1400), _assignAndSave);
+  }
+
+  Future<void> _assignAndSave() async {
+    if (!mounted) return;
+    final profile = ref.read(userProfileProvider);
+    final persona =
+        ref.read(tutorPersonaProvider.notifier).assignFromProfile(profile);
+    ref.read(chatMessagesProvider.notifier).resetWithWelcome(persona);
+
+    try {
+      final service = ref.read(supabaseServiceProvider);
+      await service.saveMyPersona(persona);
+      final sessionId = await service.ensureActiveSession(
+        title: persona.specialty,
+      );
+      if (sessionId != null) {
+        ref.read(activeSessionIdProvider.notifier).setSessionId(sessionId);
+      }
+    } catch (e) {
+      debugPrint('saveMyPersona / ensureActiveSession error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Tutor save failed: $e')),
+        );
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _persona = persona;
+      _ready = true;
     });
   }
 
@@ -116,7 +139,7 @@ class _TutorAssignmentScreenState extends ConsumerState<TutorAssignmentScreen> {
           ),
           const SizedBox(height: 10),
           Text(
-            'Matching ${profile.program} context for ${profile.institution}.',
+            'Saving your profile & matching ${profile.program} context for ${profile.institution}.',
             textAlign: TextAlign.center,
             style: AppText.serifBody(
               fontSize: 14.5,

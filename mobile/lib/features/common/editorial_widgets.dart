@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 
-/// Soft pill chip matching the warm organic reference design.
 class EditorialChip extends StatelessWidget {
   final String label;
   final Color? dotColor;
@@ -66,7 +65,6 @@ class EditorialChip extends StatelessWidget {
   }
 }
 
-/// Minimalist open-book hairline mark drawn in olive ink.
 class MinimalOpenBookMark extends StatelessWidget {
   final double size;
   const MinimalOpenBookMark({super.key, this.size = 76});
@@ -81,9 +79,7 @@ class MinimalOpenBookMark extends StatelessWidget {
         shape: BoxShape.circle,
         border: Border.all(color: AppColors.border, width: 1),
       ),
-      child: CustomPaint(
-        painter: _EditorialBookPainter(),
-      ),
+      child: CustomPaint(painter: _EditorialBookPainter()),
     );
   }
 }
