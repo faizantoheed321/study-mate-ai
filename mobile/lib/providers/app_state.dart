@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
 import '../models/study_models.dart';
+import '../services/api_service.dart';
 import '../services/supabase_service.dart';
 
 final supabaseServiceProvider = Provider<SupabaseService>((ref) {
@@ -279,84 +280,36 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       }
     }
 
-    stage.setStage('Refining your question quietly...');
-    await Future.delayed(const Duration(milliseconds: 700));
-    if (!ref.mounted) return;
-
-    final fileContext = uploadedFiles.isEmpty
-        ? 'your topic'
-        : '${uploadedFiles.length} attached ${uploadedFiles.length == 1 ? 'file' : 'files'} (${uploadedFiles.map((e) => e.name).take(3).join(', ')}${uploadedFiles.length > 3 ? '...' : ''})';
-
-    final polished =
-        'Act as a calm, clear ${persona.specialty} instructor familiar with ${persona.institutionContext}. '
-        'Review $fileContext and answer: "$userText". Use plain English, concrete examples, '
-        'exam-ready definitions, and sketch a clean flowchart when structure helps understanding.';
-
-    stage.setStage('Drafting notes & diagram preview...');
-    await Future.delayed(const Duration(milliseconds: 850));
-    if (!ref.mounted) return;
-
-    final isDbTopic = userText.toLowerCase().contains('database') ||
-        userText.toLowerCase().contains('sql') ||
-        userText.toLowerCase().contains('normal') ||
-        userText.toLowerCase().contains('slide') ||
-        uploadedFiles.isNotEmpty;
-
-    final diagramTitle = isDbTopic
-        ? 'Normalization flow: raw table to 3NF'
-        : 'Concept breakdown map';
-
-    final uploadedNote = uploadedFiles.any((f) => f.storagePath != null)
-        ? '\n\n*(Your ${uploadedFiles.where((f) => f.storagePath != null).length} attachment(s) are saved safely in Supabase Storage — live slide reading plugs in during Phase 3.)*'
-        : '';
-
-    final answer = (isDbTopic
-            ? '''Think of a relational database as a set of tidy sheets connected by IDs so you never store the same fact twice.
-
-**Tables & Keys**
-- **Table (Relation):** Holds one kind of thing, such as `Students` or `Courses`.
-- **Primary Key:** A unique ID for every row, like `student_id`.
-- **Foreign Key:** Points to another table's Primary Key so tables link cleanly without repetition.
-
-**Why Normalization Matters**
-Moving from **1NF → 2NF → 3NF** trims repetition and keeps data consistent:
-- **1NF:** Every cell holds one single value — no comma-separated lists.
-- **2NF:** Every non-key column depends on the entire primary key.
-- **3NF:** Non-key columns never depend on other non-key columns.'''
-            : '''Here is a calm, structured breakdown tailored to **${persona.specialty}**:
-
-Start by separating the **definition**, the **reason it works**, and one **small example** you can reproduce from memory during an exam.
-
-- **Core idea:** Break "$userText" into its smallest moving parts before memorizing terms.
-- **Common trap:** Remembering a rule without checking the condition where it applies.
-- **Quick check:** If you can explain it in two plain sentences, it has truly clicked.''') +
-        uploadedNote;
-
-    addMessage(
-      ChatMessage(
-        id: 'a-${DateTime.now().microsecondsSinceEpoch}',
-        sender: MessageSender.assistant,
-        text: answer,
-        polishedPrompt: polished,
-        hasDiagram: true,
-        diagramTitle: diagramTitle,
-        showStudySuggestions: true,
-        timestamp: DateTime.now(),
-      ),
-    );
-
-    if (sessionId != null && service.currentUser != null) {
-      try {
-        await service.saveMessage(
-          sessionId: sessionId,
+    stage.setStage('Agent 2 & 3: Polishing prompt & reading your files...');
+    try {
+      if (sessionId == null) {
+        throw Exception('No active study session found. Please sign in again.');
+      }
+      final reply = await ApiService().sendChatLive(
+        sessionId: sessionId,
+        rawPrompt: userText,
+        uploadedFiles: uploadedFiles,
+        persona: persona,
+      );
+      if (!ref.mounted) return;
+      addMessage(
+        ChatMessage(
+          id: 'a-${DateTime.now().microsecondsSinceEpoch}',
           sender: MessageSender.assistant,
-          rawText: answer,
-          polishedPrompt: polished,
-          diagramTitle: diagramTitle,
-        );
-      } catch (e) {
-        debugPrint('saveMessage error: $e');
-        ref.read(lastSyncErrorProvider.notifier).setError('Message save error: $e');
+          text: reply.answer,
+          polishedPrompt: reply.polishedPrompt,
+          hasDiagram: reply.hasDiagramHint,
+          diagramTitle: reply.diagramTitle,
+          showStudySuggestions: true,
+          timestamp: DateTime.now(),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Live /chat error: $e');
+      if (ref.mounted) {
+        ref.read(lastSyncErrorProvider.notifier).setError(
+              'Backend not reachable — start FastAPI on port 8000 ($e)',
+            );
       }
     }
 

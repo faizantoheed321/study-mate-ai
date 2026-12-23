@@ -1,53 +1,44 @@
-"""Pydantic request/response models shared across the API."""
-
-from __future__ import annotations
-
-from datetime import datetime
-from typing import Literal, Optional
-
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
-StudyTool = Literal["persona_architect", "prompt_polisher", "subject_tutor", "visual_and_quiz"]
+
+class AssignPersonaRequest(BaseModel):
+    name: str = ""
+    education_level: str = "University"
+    institution: str = "Pakistan"
+    program: str = "General Studies"
+    interests: List[str] = Field(default_factory=list)
 
 
-class HealthResponse(BaseModel):
-    status: str = "ok"
-    service: str = "studymate-ai-backend"
-    version: str
+class AssignPersonaResponse(BaseModel):
+    title: str
+    specialty: str
+    institution_context: str
+    style_tag: str
+    system_prompt: str
+    greeting: str
 
 
-class ChatMessage(BaseModel):
-    role: Literal["user", "assistant", "system"]
-    content: str = Field(min_length=1)
+class AttachedFileRef(BaseModel):
+    id: Optional[str] = None
+    file_name: str
+    mime_type: str = "application/octet-stream"
+    storage_path: str
+    kind: str = "document"
 
 
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=8000)
-    session_id: Optional[str] = None
-    history: list[ChatMessage] = Field(default_factory=list)
+    session_id: str
+    raw_prompt: str
+    files: List[AttachedFileRef] = Field(default_factory=list)
+    persona_specialty: Optional[str] = None
+    persona_institution: Optional[str] = None
+    persona_system_prompt: Optional[str] = None
 
 
 class ChatResponse(BaseModel):
-    reply: str
-    session_id: str
-    created_at: datetime
-
-
-class UploadResponse(BaseModel):
-    document_id: str
-    filename: str
-    content_type: str
-    size_bytes: int
-    uploaded_at: datetime
-
-
-class StudyToolRequest(BaseModel):
-    tool: StudyTool
-    document_id: Optional[str] = None
-    prompt: str = Field(min_length=1, max_length=8000)
-
-
-class StudyToolResponse(BaseModel):
-    tool: StudyTool
-    result: str
-    created_at: datetime
+    polished_prompt: str
+    answer: str
+    files_used: List[str] = Field(default_factory=list)
+    has_diagram_hint: bool = False
+    diagram_title: Optional[str] = None

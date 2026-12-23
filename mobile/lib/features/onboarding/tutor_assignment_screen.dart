@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/study_models.dart';
 import '../../providers/app_state.dart';
+import '../../services/api_service.dart';
 import '../chat/chat_screen.dart';
 import '../common/editorial_widgets.dart';
 
@@ -32,8 +33,15 @@ class _TutorAssignmentScreenState extends ConsumerState<TutorAssignmentScreen> {
   Future<void> _assignAndSave() async {
     if (!mounted) return;
     final profile = ref.read(userProfileProvider);
-    final persona =
-        ref.read(tutorPersonaProvider.notifier).assignFromProfile(profile);
+    TutorPersona persona;
+    try {
+      final live = await ApiService().assignPersonaLive(profile);
+      persona = live ?? ref.read(tutorPersonaProvider.notifier).assignFromProfile(profile);
+      ref.read(tutorPersonaProvider.notifier).setPersona(persona);
+    } catch (e) {
+      debugPrint('Agent 1 backend unavailable, using local persona fallback: $e');
+      persona = ref.read(tutorPersonaProvider.notifier).assignFromProfile(profile);
+    }
     ref.read(chatMessagesProvider.notifier).resetWithWelcome(persona);
 
     try {

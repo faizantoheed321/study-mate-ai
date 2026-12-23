@@ -1,77 +1,58 @@
-"""Authentication helpers.
+from fastapi import Header, HTTPException, status
+import httpx
 
-Verifies Supabase-issued JWTs for protected routes. Wired up in a later phase.
-"""
-
-from __future__ import annotations
-
-import os
-from dataclasses import dataclass
-from typing import Annotated, Optional
-
-from fastapi import Depends, Header, HTTPException, status
+from app.config import settings
 
 
-@dataclass(frozen=True)
-class CurrentUser:
-    """Minimal authenticated-user identity."""
-
-    id: str
-    email: Optional[str] = None
-    role: str = "authenticated"
-
-
-def get_supabase_client():
-    """Return a service-role Supabase client.
-
-    Imported lazily so the app can boot (and /health can answer) even before
-    Supabase credentials are configured.
-    """
-    url = os.getenv("SUPABASE_URL")
-    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
-    if not url or not key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Supabase is not configured on the server.",
-        )
-
-    from supabase import create_client
-
-    return create_client(url, key)
-
-
-async def get_current_user(
-    authorization: Annotated[Optional[str], Header()] = None,
-) -> CurrentUser:
-    """Validate the `Authorization: Bearer <jwt>` header via Supabase."""
+async def get_current_user(authorization: str = Header(default="")) -> dict:
+    """Verify the student's Supabase JWT via Supabase Auth API."""
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or malformed Authorization header.",
-            headers={"WWW-Authenticate": "Bearer"},
+            detail="Missing Bearer token.",
         )
 
     token = authorization.split(" ", 1)[1].strip()
-    client = get_supabase_client()
-
-    try:
-        response = client.auth.get_user(token)
-    except Exception as exc:  # noqa: BLE001 - surface as 401
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from exc
-
-    user = getattr(response, "user", None)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token.",
-            headers={"WWW-Authenticate": "Bearer"},
+            detail="Empty Bearer token.",
         )
 
-    return CurrentUser(id=str(user.id), email=getattr(user, "email", None))
+    api_key = settings.SUPABASE_ANON_KEY or settings.SUPABASE_SERVICE_ROLE_KEY
+    if not settings.SUPABASE_URL or not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Supabase env vars are missing in backend/.env.",
+        )
 
+    url = f"{settings.SUPABASE_URL}/auth/v1/user"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "apikey": api_key,
+    }
 
-CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(url, headers=headers)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Auth verification failed: {exc}",
+        ) from exc
+
+    if resp.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Supabase session token.",
+        )
+
+    data = resp.json()
+    user_id = data.get("id")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token did not contain a valid user ID.",
+        )
+
+    return {"id": user_id, "email": data.get("email", "")}

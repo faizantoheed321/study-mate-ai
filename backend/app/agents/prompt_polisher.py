@@ -1,27 +1,32 @@
-"""Prompt Polisher agent.
-
-Rewrites a rough study request into a precise, well-scoped prompt.
-"""
-
-from __future__ import annotations
-
-PROMPT_POLISHER_INSTRUCTION = """\
-You are the Prompt Polisher for StudyMate AI.
-Rewrite the user's rough request into a clear, specific prompt:
-state the task, the audience, the desired output format and success criteria.
-Preserve the user's intent. Do not add unrelated requirements.
-Return only the polished prompt.
-"""
+from app.agents.gemini_client import generate_text
 
 
-def polish_prompt(raw_prompt: str, audience: str = "a university student") -> str:
-    """Polish a raw prompt.
-
-    Phase 1 stub: wraps the request with the polisher instruction.
-    Phase 2 will call Gemini and return the rewritten prompt.
-    """
-    return (
-        f"{PROMPT_POLISHER_INSTRUCTION}\n"
-        f"Audience: {audience}\n\n"
-        f"Raw request:\n{raw_prompt.strip()}"
+def run_prompt_polisher(
+    raw_prompt: str,
+    specialty: str,
+    institution: str,
+    file_names: list[str],
+) -> str:
+    """Agent 2: Quietly rewrites simple student English into a crisp tutor prompt."""
+    files_line = ", ".join(file_names) if file_names else "no attached files"
+    system_instruction = (
+        "You are Agent 2 (Prompt Polisher) inside StudyMate AI. "
+        "Rewrite the student's casual question into one crisp, specific, high-signal academic instruction "
+        "for a subject-matter tutor. Keep it under 90 words, plain text only, no bullet lists, no preamble."
     )
+    user_msg = (
+        f"Subject/Program: {specialty}\n"
+        f"Institution: {institution}\n"
+        f"Attached files: {files_line}\n"
+        f"Student's original question: {raw_prompt}\n\n"
+        "Rewrite this so the tutor explains clearly in simple English with concrete examples, key definitions, "
+        "and exam-ready takeaways grounded in the attached files."
+    )
+    try:
+        polished = generate_text(user_msg, system_instruction=system_instruction, temperature=0.2)
+        return polished if polished else raw_prompt
+    except Exception:
+        return (
+            f"As a {specialty} tutor for {institution}, carefully review ({files_line}) and answer: "
+            f'"{raw_prompt}". Explain step-by-step in simple English with concrete examples and exam takeaways.'
+        )
