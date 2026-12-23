@@ -8,14 +8,26 @@ def run_subject_tutor(
     persona_system_prompt: str,
     slide_context: str,
     images: List[Dict],
+    file_names: Optional[List[str]] = None,
 ) -> Tuple[str, bool, Optional[str]]:
-    """Agent 3: Answers using the student's real slides, notes & images."""
+    """Agent 3: Answers using EVERY attached slide, document, and image."""
+    names = file_names or []
+    multi_file_rule = ""
+    if len(names) > 1:
+        listed = ", ".join(names)
+        multi_file_rule = (
+            f"- The student attached {len(names)} files: {listed}. "
+            "You MUST explain EVERY single attached file clearly, giving each file its own dedicated Markdown heading (e.g. `### 1. <filename>`). "
+            "Never skip or ignore any attached file or image.\n"
+        )
+
     system_instruction = (
         f"{persona_system_prompt}\n\n"
         "Output rules:\n"
         "- Write in warm, plain, easy-to-follow English.\n"
         "- Use clean Markdown headings, bullets, and bold key terms.\n"
         "- Use clean Unicode math symbols (→, ≤, ≥, ≠, ×, ∑) instead of raw LaTeX.\n"
+        f"{multi_file_rule}"
         "- Ground your answer directly in the provided slide/document text and attached images.\n"
         "- If you reference a specific slide or page, mention its number."
     )
@@ -24,7 +36,7 @@ def run_subject_tutor(
     prompt = (
         f"TUTOR INSTRUCTION:\n{polished_prompt}\n\n"
         f"ATTACHED STUDY MATERIAL:\n{context_block}\n\n"
-        "Now provide the complete explanation for the student."
+        "Now provide the complete explanation covering every attached file and image."
     )
 
     answer = generate_text(

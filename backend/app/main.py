@@ -97,8 +97,16 @@ async def chat(
             image_parts.append(img)
         files_used.append(fref.file_name)
 
-    combined_text = "\n\n".join(extracted_parts)
-    context_for_tutor = select_relevant_context(combined_text, body.raw_prompt)
+    # Fair per-file budget so a large first deck never crowds out later slides
+    if extracted_parts:
+        per_file_budget = max(4500, 26000 // len(extracted_parts))
+        trimmed_parts = [
+            select_relevant_context(part, body.raw_prompt, max_chars=per_file_budget)
+            for part in extracted_parts
+        ]
+        context_for_tutor = "\n\n".join(trimmed_parts)
+    else:
+        context_for_tutor = "" 
 
     # Agent 2: Polish student prompt
     raw_q = body.raw_prompt.strip() or "Explain these attached files in detail in simple English."
@@ -116,6 +124,7 @@ async def chat(
             persona_system_prompt=system_prompt,
             slide_context=context_for_tutor,
             images=image_parts,
+            file_names=files_used,
         )
     except Exception as exc:
         raise HTTPException(
