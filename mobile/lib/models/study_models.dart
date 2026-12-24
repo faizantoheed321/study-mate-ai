@@ -124,6 +124,13 @@ class AttachedFile {
 
 enum MessageSender { user, assistant }
 
+class DiagramNodeItem {
+  final String label;
+  final String subtitle;
+
+  const DiagramNodeItem({required this.label, this.subtitle = ''});
+}
+
 class FlashcardItem {
   final String question;
   final String answer;
@@ -169,6 +176,9 @@ class StudyPack {
     required this.practiceProblems,
     required this.mcqs,
   });
+
+  bool get isEmpty =>
+      flashcards.isEmpty && practiceProblems.isEmpty && mcqs.isEmpty;
 }
 
 class ChatMessage {
@@ -179,6 +189,9 @@ class ChatMessage {
   final List<AttachedFile> attachments;
   final bool hasDiagram;
   final String? diagramTitle;
+  final String? diagramImageBase64;
+  final String? diagramUrl;
+  final List<DiagramNodeItem> diagramNodes;
   final bool showStudySuggestions;
   final DateTime timestamp;
 
@@ -190,6 +203,9 @@ class ChatMessage {
     this.attachments = const [],
     this.hasDiagram = false,
     this.diagramTitle,
+    this.diagramImageBase64,
+    this.diagramUrl,
+    this.diagramNodes = const [],
     this.showStudySuggestions = false,
     required this.timestamp,
   });

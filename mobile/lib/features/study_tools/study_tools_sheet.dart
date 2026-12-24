@@ -18,7 +18,7 @@ Future<void> showStudyToolsSheet(
       side: BorderSide(color: AppColors.border, width: 1),
     ),
     builder: (_) => FractionallySizedBox(
-      heightFactor: 0.84,
+      heightFactor: 0.86,
       child: StudyToolsSheet(initialTab: initialTab),
     ),
   );
@@ -47,6 +47,9 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
       vsync: this,
       initialIndex: widget.initialTab.clamp(0, 2),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(studyKitProvider.notifier).loadSavedForSession();
+    });
   }
 
   @override
@@ -55,9 +58,20 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
     super.dispose();
   }
 
+  void _triggerGenerate() {
+    setState(() {
+      _cardIndex = 0;
+      _showBack = false;
+      _selectedMcqAnswers.clear();
+    });
+    ref.read(studyKitProvider.notifier).generateFromSession();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pack = ref.watch(studyPackProvider);
+    final pack = ref.watch(studyKitProvider);
+    final loading = ref.watch(studyKitLoadingProvider);
+    final err = ref.watch(studyKitErrorProvider);
 
     return Column(
       children: [
@@ -78,10 +92,10 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('STUDY KIT', style: AppText.eyebrow()),
+                    Text('STUDY KIT · AGENT 4', style: AppText.eyebrow()),
                     const SizedBox(height: 3),
                     Text(
-                      pack.topic,
+                      pack.topic.isNotEmpty ? pack.topic : 'Your session study kit',
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
@@ -92,6 +106,12 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
                   ],
                 ),
               ),
+              if (!loading && !pack.isEmpty)
+                IconButton(
+                  tooltip: 'Regenerate from latest files',
+                  onPressed: _triggerGenerate,
+                  icon: const Icon(Icons.refresh_rounded, color: AppColors.textSecondary),
+                ),
               IconButton(
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
@@ -99,6 +119,21 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
             ],
           ),
         ),
+        if (err != null && err.isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.dotTerracotta.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.dotTerracotta.withValues(alpha: 0.4)),
+            ),
+            child: Text(
+              err,
+              style: const TextStyle(fontSize: 12.5, color: AppColors.ink),
+            ),
+          ),
         TabBar(
           controller: _tabController,
           indicatorColor: AppColors.primary,
@@ -117,28 +152,85 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
         Expanded(
           child: Container(
             color: AppColors.canvas,
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildFlashcards(pack.flashcards),
-                _buildPractice(pack.practiceProblems),
-                _buildMcqs(pack.mcqs),
-              ],
-            ),
+            child: loading
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
+                          SizedBox(height: 16),
+                          Text(
+                            'Agent 4 is creating flashcards, practice problems, and MCQs from your uploaded files...',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : pack.isEmpty
+                    ? _buildEmptyState()
+                    : TabBarView(
+                        controller: _tabController,
+                        children: [
+                          _buildFlashcards(pack.flashcards),
+                          _buildPractice(pack.practiceProblems),
+                          _buildMcqs(pack.mcqs),
+                        ],
+                      ),
           ),
         ),
       ],
     );
   }
 
+  Widget _buildEmptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('NO STUDY KIT YET', style: AppText.eyebrow()),
+              const SizedBox(height: 10),
+              Text(
+                'Generate custom flashcards, worked practice problems, and MCQs straight from the files and discussion in this chat.',
+                textAlign: TextAlign.center,
+                style: AppText.serifBody(fontSize: 15, height: 1.5),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: _triggerGenerate,
+                child: const Text('Generate Study Kit'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildFlashcards(List<FlashcardItem> cards) {
-    final card = cards[_cardIndex];
+    if (cards.isEmpty) {
+      return _buildEmptyState();
+    }
+    final safeIdx = _cardIndex.clamp(0, cards.length - 1);
+    final card = cards[safeIdx];
     return Padding(
       padding: const EdgeInsets.all(22),
       child: Column(
         children: [
           Text(
-            'Card ${_cardIndex + 1} of ${cards.length}  ·  Tap to flip',
+            'Card ${safeIdx + 1} of ${cards.length}  ·  Tap to flip',
             style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
           ),
           const SizedBox(height: 16),
@@ -182,9 +274,9 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: _cardIndex > 0
+                  onPressed: safeIdx > 0
                       ? () => setState(() {
-                            _cardIndex -= 1;
+                            _cardIndex = safeIdx - 1;
                             _showBack = false;
                           })
                       : null,
@@ -194,9 +286,9 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
               const SizedBox(width: 12),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: _cardIndex < cards.length - 1
+                  onPressed: safeIdx < cards.length - 1
                       ? () => setState(() {
-                            _cardIndex += 1;
+                            _cardIndex = safeIdx + 1;
                             _showBack = false;
                           })
                       : null,
@@ -211,6 +303,9 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
   }
 
   Widget _buildPractice(List<PracticeProblemItem> problems) {
+    if (problems.isEmpty) {
+      return _buildEmptyState();
+    }
     return ListView.separated(
       padding: const EdgeInsets.all(20),
       itemCount: problems.length,
@@ -274,6 +369,9 @@ class _StudyToolsSheetState extends ConsumerState<StudyToolsSheet>
   }
 
   Widget _buildMcqs(List<McqItem> mcqs) {
+    if (mcqs.isEmpty) {
+      return _buildEmptyState();
+    }
     return ListView.separated(
       padding: const EdgeInsets.all(20),
       itemCount: mcqs.length,

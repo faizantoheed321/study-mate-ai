@@ -12,7 +12,7 @@ import '../auth/auth_screen.dart';
 import '../common/editorial_widgets.dart';
 import '../onboarding/onboarding_screen.dart';
 import '../study_tools/study_tools_sheet.dart';
-import 'widgets/mock_diagram_card.dart';
+import 'widgets/diagram_card.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
@@ -83,8 +83,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Future<void> _pickFiles() async {
     try {
       final picked = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'ppt', 'pptx', 'doc', 'docx', 'txt', 'png', 'jpg', 'jpeg', 'webp'],
+        type: FileType.any,
       );
       if (picked.isEmpty) return;
 
@@ -460,7 +459,11 @@ class _MessageCardState extends State<_MessageCard> {
             ),
           ),
           if (msg.hasDiagram)
-            MockDiagramCard(title: msg.diagramTitle ?? 'Concept map'),
+            DiagramCard(
+              title: msg.diagramTitle ?? 'Concept map',
+              imageBase64: msg.diagramImageBase64,
+              nodes: msg.diagramNodes,
+            ),
           if (msg.showStudySuggestions) ...[
             const SizedBox(height: 16),
             const Divider(color: AppColors.border),

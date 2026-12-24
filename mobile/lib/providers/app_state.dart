@@ -26,6 +26,28 @@ final activeSessionIdProvider =
   ActiveSessionIdNotifier.new,
 );
 
+class SessionFilesNotifier extends Notifier<List<AttachedFile>> {
+  @override
+  List<AttachedFile> build() => const [];
+
+  void recordUploaded(List<AttachedFile> incoming) {
+    final existingPaths = state.map((f) => f.storagePath ?? f.id).toSet();
+    final added = incoming
+        .where((f) => !existingPaths.contains(f.storagePath ?? f.id))
+        .toList();
+    if (added.isNotEmpty) {
+      state = [...state, ...added];
+    }
+  }
+
+  void clear() => state = const [];
+}
+
+final sessionFilesProvider =
+    NotifierProvider<SessionFilesNotifier, List<AttachedFile>>(
+  SessionFilesNotifier.new,
+);
+
 class UserProfileNotifier extends Notifier<UserProfile> {
   @override
   UserProfile build() => const UserProfile();
@@ -110,7 +132,7 @@ class TutorPersonaNotifier extends Notifier<TutorPersona?> {
       styleTag: styleTag,
       systemPrompt: systemPrompt,
       greeting:
-          'Salam $studentName — your personal $program workspace is ready for $institution.\n\nAttach up to 10 slides, PDFs, or notes, or snap a photo with your camera. Ask in plain, everyday English; I will quietly refine your prompt and explain things calmly and clearly.',
+          'Salam $studentName — your personal $program workspace is ready for $institution.\n\nAttach up to 10 files of any type (slides, PDFs, Word, Excel, code, or photos) or snap a camera photo. Ask in simple English; I will read every file completely and generate visual maps and study kits.',
     );
 
     state = persona;
@@ -220,7 +242,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (trimmed.isEmpty && files.isEmpty) return;
 
     final userText = trimmed.isEmpty
-        ? 'Please explain these attached files in simple English.'
+        ? 'Please explain every attached file completely in simple English.'
         : trimmed;
 
     final service = ref.read(supabaseServiceProvider);
@@ -230,7 +252,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     thinking.setThinking(true);
     List<AttachedFile> uploadedFiles = files;
 
-    // 1. Ensure session & upload files in parallel to Supabase Storage (Phase 2).
     String? sessionId = ref.read(activeSessionIdProvider);
     try {
       sessionId ??= await service.ensureActiveSession(title: persona.specialty);
@@ -244,11 +265,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           sessionId: sessionId,
           files: files,
         );
+        ref.read(sessionFilesProvider.notifier).recordUploaded(uploadedFiles);
       }
     } catch (e) {
       debugPrint('Supabase session/upload error: $e');
-      final msg = 'Upload/session error: $e';
-      ref.read(lastSyncErrorProvider.notifier).setError(msg);
+      ref.read(lastSyncErrorProvider.notifier).setError('Upload/session error: $e');
     }
 
     if (!ref.mounted) return;
@@ -280,7 +301,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       }
     }
 
-    stage.setStage('Agent 2 & 3: Polishing prompt & reading your files...');
+    stage.setStage('Agents 2, 3 & 4: Reading every file & preparing explanation...');
     try {
       if (sessionId == null) {
         throw Exception('No active study session found. Please sign in again.');
@@ -300,6 +321,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           polishedPrompt: reply.polishedPrompt,
           hasDiagram: reply.hasDiagramHint,
           diagramTitle: reply.diagramTitle,
+          diagramImageBase64: reply.diagramImageBase64,
+          diagramUrl: reply.diagramUrl,
+          diagramNodes: reply.diagramNodes,
           showStudySuggestions: true,
           timestamp: DateTime.now(),
         ),
@@ -322,79 +346,102 @@ final chatMessagesProvider =
   ChatMessagesNotifier.new,
 );
 
-final studyPackProvider = Provider<StudyPack>((ref) {
-  return const StudyPack(
-    topic: 'Database normalization & keys',
-    flashcards: [
-      FlashcardItem(
-        question: 'What is a Primary Key?',
-        answer:
-            'A column (or combination) that uniquely identifies every row in a table and cannot be NULL.',
-      ),
-      FlashcardItem(
-        question: 'What rule defines First Normal Form (1NF)?',
-        answer:
-            'Every cell must hold a single atomic value — no repeating groups or comma-separated lists.',
-      ),
-      FlashcardItem(
-        question: 'How does a Foreign Key connect two tables?',
-        answer:
-            'It stores a value matching the Primary Key of another table, keeping references consistent.',
-      ),
-      FlashcardItem(
-        question: 'Why do update anomalies happen?',
-        answer:
-            'When the same fact is duplicated in multiple rows, updating one copy leaves stale data elsewhere.',
-      ),
-    ],
-    practiceProblems: [
-      PracticeProblemItem(
-        prompt:
-            'A table stores (StudentID, StudentName, Courses="DB, AI, OS"). Convert it to 1NF.',
-        hint: 'Look at the Courses column — it stores multiple values in one cell.',
-        solution:
-            'Split into one row per student-course pair, or separate into Students(StudentID, StudentName) and Enrollments(StudentID, CourseName).',
-      ),
-      PracticeProblemItem(
-        prompt:
-            'In Enrollments(StudentID, CourseID, CourseInstructor), explain why it violates 2NF.',
-        hint: 'Does CourseInstructor depend on StudentID too, or only CourseID?',
-        solution:
-            'CourseInstructor depends only on CourseID (part of the composite key). Move it to Courses(CourseID, CourseInstructor).',
-      ),
-    ],
-    mcqs: [
-      McqItem(
-        question: 'Which normal form eliminates transitive dependencies?',
-        options: ['1NF', '2NF', '3NF', '0NF'],
-        correctIndex: 2,
-        explanation:
-            'Third Normal Form (3NF) ensures non-key attributes depend only on the primary key, not on other non-key attributes.',
-      ),
-      McqItem(
-        question: 'Can a Foreign Key contain duplicate values?',
-        options: [
-          'No, never',
-          'Yes, in a one-to-many relationship',
-          'Only when it is also a Primary Key',
-          'Only inside 1NF tables',
-        ],
-        correctIndex: 1,
-        explanation:
-            'Multiple child rows (like Enrollments) can reference the same parent row (like one Student).',
-      ),
-      McqItem(
-        question: 'Which property is required for every Primary Key?',
-        options: [
-          'It must be text',
-          'It allows NULL values',
-          'It uniquely identifies each row',
-          'It must always auto-increment',
-        ],
-        correctIndex: 2,
-        explanation:
-            'Uniqueness and NOT NULL are the two core requirements of a Primary Key.',
-      ),
-    ],
-  );
-});
+// ---------------------------------------------------------------------------
+// Phase 4: Live Study Kit (Agent 4 -> Supabase study_items)
+// ---------------------------------------------------------------------------
+
+class StudyKitLoadingNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setLoading(bool v) => state = v;
+}
+
+final studyKitLoadingProvider =
+    NotifierProvider<StudyKitLoadingNotifier, bool>(
+  StudyKitLoadingNotifier.new,
+);
+
+class StudyKitErrorNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void setError(String? err) => state = err;
+}
+
+final studyKitErrorProvider =
+    NotifierProvider<StudyKitErrorNotifier, String?>(
+  StudyKitErrorNotifier.new,
+);
+
+class StudyKitNotifier extends Notifier<StudyPack> {
+  @override
+  StudyPack build() => const StudyPack(
+        topic: '',
+        flashcards: [],
+        practiceProblems: [],
+        mcqs: [],
+      );
+
+  Future<void> loadSavedForSession() async {
+    final sessionId = ref.read(activeSessionIdProvider);
+    if (sessionId == null) return;
+    ref.read(studyKitErrorProvider.notifier).setError(null);
+    try {
+      final pack = await ApiService().fetchStudyKitLive(sessionId);
+      if (ref.mounted && !pack.isEmpty) {
+        state = pack;
+      }
+    } catch (e) {
+      debugPrint('fetchStudyKitLive error: $e');
+    }
+  }
+
+  Future<void> generateFromSession() async {
+    final sessionId = ref.read(activeSessionIdProvider);
+    if (sessionId == null) {
+      ref.read(studyKitErrorProvider.notifier).setError(
+            'Ask a question or attach a file first to start a study session.',
+          );
+      return;
+    }
+
+    final persona = ref.read(tutorPersonaProvider);
+    final files = ref.read(sessionFilesProvider);
+    final messages = ref.read(chatMessagesProvider);
+    final chatCtx = messages
+        .where((m) => m.text.trim().isNotEmpty)
+        .take(12)
+        .map((m) => '${m.sender == MessageSender.user ? 'Student' : 'Tutor'}: ${m.text}')
+        .join('\n\n');
+
+    ref.read(studyKitLoadingProvider.notifier).setLoading(true);
+    ref.read(studyKitErrorProvider.notifier).setError(null);
+    try {
+      final pack = await ApiService().generateStudyKitLive(
+        sessionId: sessionId,
+        uploadedFiles: files,
+        recentChatContext: chatCtx,
+        persona: persona,
+      );
+      if (ref.mounted) {
+        state = pack;
+      }
+    } catch (e) {
+      debugPrint('generateStudyKitLive error: $e');
+      if (ref.mounted) {
+        ref.read(studyKitErrorProvider.notifier).setError(
+              'Could not generate study kit: $e',
+            );
+      }
+    } finally {
+      if (ref.mounted) {
+        ref.read(studyKitLoadingProvider.notifier).setLoading(false);
+      }
+    }
+  }
+}
+
+final studyKitProvider = NotifierProvider<StudyKitNotifier, StudyPack>(
+  StudyKitNotifier.new,
+);

@@ -10,6 +10,9 @@ class BackendChatReply {
   final List<String> filesUsed;
   final bool hasDiagramHint;
   final String? diagramTitle;
+  final String? diagramImageBase64;
+  final String? diagramUrl;
+  final List<DiagramNodeItem> diagramNodes;
 
   const BackendChatReply({
     required this.polishedPrompt,
@@ -17,6 +20,9 @@ class BackendChatReply {
     required this.filesUsed,
     required this.hasDiagramHint,
     this.diagramTitle,
+    this.diagramImageBase64,
+    this.diagramUrl,
+    this.diagramNodes = const [],
   });
 }
 
@@ -65,7 +71,7 @@ class ApiService {
     );
   }
 
-  /// Agent 2 + Agent 3: Calls FastAPI /chat with real uploaded file references.
+  /// Agent 2 + Agent 3 + Agent 4 diagram: Calls FastAPI /chat with real uploaded file references.
   Future<BackendChatReply> sendChatLive({
     required String sessionId,
     required String rawPrompt,
@@ -99,14 +105,25 @@ class ApiService {
             'persona_specialty': persona.specialty,
             'persona_institution': persona.institutionContext,
             'persona_system_prompt': persona.systemPrompt,
+            'generate_diagram': true,
           }),
         )
-        .timeout(const Duration(seconds: 90));
+        .timeout(const Duration(seconds: 120));
 
     if (resp.statusCode != 200) {
       throw Exception('Backend /chat (${resp.statusCode}): ${resp.body}');
     }
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    final rawNodes = (data['diagram_nodes'] as List<dynamic>? ?? []);
+    final nodes = rawNodes
+        .whereType<Map<String, dynamic>>()
+        .map((n) => DiagramNodeItem(
+              label: (n['label'] as String?) ?? '',
+              subtitle: (n['subtitle'] as String?) ?? '',
+            ))
+        .where((n) => n.label.isNotEmpty)
+        .toList();
+
     return BackendChatReply(
       polishedPrompt: (data['polished_prompt'] as String?) ?? rawPrompt,
       answer: (data['answer'] as String?) ?? '',
@@ -115,6 +132,112 @@ class ApiService {
           .toList(),
       hasDiagramHint: (data['has_diagram_hint'] as bool?) ?? false,
       diagramTitle: data['diagram_title'] as String?,
+      diagramImageBase64: data['diagram_image_base64'] as String?,
+      diagramUrl: data['diagram_url'] as String?,
+      diagramNodes: nodes,
     );
+  }
+
+  StudyPack _parseStudyPack(Map<String, dynamic> data) {
+    final flashcards = (data['flashcards'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map((fc) => FlashcardItem(
+              question: (fc['question'] as String?) ?? '',
+              answer: (fc['answer'] as String?) ?? '',
+            ))
+        .where((fc) => fc.question.isNotEmpty && fc.answer.isNotEmpty)
+        .toList();
+
+    final practice = (data['practice_problems'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map((pp) => PracticeProblemItem(
+              prompt: (pp['prompt'] as String?) ?? '',
+              hint: (pp['hint'] as String?) ?? '',
+              solution: (pp['solution'] as String?) ?? '',
+            ))
+        .where((pp) => pp.prompt.isNotEmpty && pp.solution.isNotEmpty)
+        .toList();
+
+    final mcqs = (data['mcqs'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map((m) {
+          final opts = (m['options'] as List<dynamic>? ?? [])
+              .map((o) => o.toString())
+              .toList();
+          final idx = (m['correct_index'] as num?)?.toInt() ?? 0;
+          return McqItem(
+            question: (m['question'] as String?) ?? '',
+            options: opts,
+            correctIndex: opts.isEmpty ? 0 : idx.clamp(0, opts.length - 1),
+            explanation: (m['explanation'] as String?) ?? '',
+          );
+        })
+        .where((m) => m.question.isNotEmpty && m.options.length >= 2)
+        .toList();
+
+    return StudyPack(
+      topic: (data['topic'] as String?) ?? '',
+      flashcards: flashcards,
+      practiceProblems: practice,
+      mcqs: mcqs,
+    );
+  }
+
+  /// Agent 4: Fetch saved study_items for a session from Supabase via FastAPI.
+  Future<StudyPack> fetchStudyKitLive(String sessionId) async {
+    final uri = Uri.parse('$baseUrl/study-kit/$sessionId');
+    final resp = await http
+        .get(uri, headers: _authHeaders())
+        .timeout(const Duration(seconds: 25));
+
+    if (resp.statusCode != 200) {
+      throw Exception('GET /study-kit failed (${resp.statusCode}): ${resp.body}');
+    }
+    return _parseStudyPack(jsonDecode(resp.body) as Map<String, dynamic>);
+  }
+
+  /// Agent 4: Generate fresh Flashcards, Practice Problems & MCQs from the real session files & chat.
+  Future<StudyPack> generateStudyKitLive({
+    required String sessionId,
+    required List<AttachedFile> uploadedFiles,
+    required String recentChatContext,
+    TutorPersona? persona,
+    String? topic,
+  }) async {
+    final uri = Uri.parse('$baseUrl/study-kit/generate');
+    final filesPayload = uploadedFiles
+        .where((f) => f.storagePath != null && f.storagePath!.isNotEmpty)
+        .map((f) => {
+              'id': f.id,
+              'file_name': f.name,
+              'mime_type': f.mimeType,
+              'storage_path': f.storagePath,
+              'kind': f.kind == AttachmentKind.camera
+                  ? 'camera'
+                  : f.kind == AttachmentKind.image
+                      ? 'image'
+                      : 'document',
+            })
+        .toList();
+
+    final resp = await http
+        .post(
+          uri,
+          headers: _authHeaders(),
+          body: jsonEncode({
+            'session_id': sessionId,
+            'topic': topic ?? persona?.specialty ?? '',
+            'files': filesPayload,
+            'recent_chat_context': recentChatContext,
+            'persona_specialty': persona?.specialty,
+            'persona_institution': persona?.institutionContext,
+          }),
+        )
+        .timeout(const Duration(seconds: 90));
+
+    if (resp.statusCode != 200) {
+      throw Exception('POST /study-kit/generate failed (${resp.statusCode}): ${resp.body}');
+    }
+    return _parseStudyPack(jsonDecode(resp.body) as Map<String, dynamic>);
   }
 }
